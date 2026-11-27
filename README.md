@@ -1,9 +1,9 @@
 # AWS Medallion Pipeline
 
-Data pipeline implementiran na AWS koristeći Medallion arhitekturu (Bronze → Silver → Gold).
-Prikuplja podatke sa Hacker News i X (Twitter) platformi i vizualizuje ih kroz Apache Superset.
+A data pipeline implemented on AWS using the Medallion architecture (Bronze → Silver → Gold).
+It collects data from Hacker News and X (Twitter) and visualizes it through Apache Superset.
 
-## Arhitektura
+## Architecture
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -28,74 +28,74 @@ Prikuplja podatke sa Hacker News i X (Twitter) platformi i vizualizuje ih kroz A
 │  └───────────┘                           │  t3.micro    │                  │
 │                                          │  PostgreSQL  │                  │
 │  ┌─────────────────────────────────┐     │  Superset    │                  │
-│  │         NOTIFIKACIJE            │     │  :8088       │                  │
+│  │         NOTIFICATIONS           │     │  :8088       │                  │
 │  │  CloudWatch → SNS → Lambda      │     └──────────────┘                  │
 │  │  → Discord Webhook              │                                       │
 │  └─────────────────────────────────┘                                       │
 └────────────────────────────────────────────────────────────────────────────┘
 
-Dnevni raspored:
+Daily schedule:
   00:00 UTC - Bronze: Hacker News fetch
-  02:00 UTC - Silver: Normalizacija (HN + Twitter paralelno) + Data Quality
-  03:00 UTC - Gold: Metrike + Sync u PostgreSQL
+  02:00 UTC - Silver: Normalization (HN + Twitter in parallel) + Data Quality
+  03:00 UTC - Gold: Metrics + Sync to PostgreSQL
 ```
 
-## Tehnologije
+## Technologies
 
-| Sloj | Servis | Opis |
-|------|--------|------|
-| IaC | AWS CDK (Python) | Infrastruktura kao kod |
+| Layer | Service | Description |
+|-------|---------|-------------|
+| IaC | AWS CDK (Python) | Infrastructure as code |
 | Storage | Amazon S3 | Data lake (bronze/silver/gold) |
-| Compute | AWS Lambda (Docker) | ETL funkcije |
-| Orchestration | AWS Step Functions | Pipeline orkestracija |
-| Scheduling | Amazon EventBridge | Dnevni okidači |
-| Visualization | Apache Superset | Dashboardi |
+| Compute | AWS Lambda (Docker) | ETL functions |
+| Orchestration | AWS Step Functions | Pipeline orchestration |
+| Scheduling | Amazon EventBridge | Daily triggers |
+| Visualization | Apache Superset | Dashboards |
 | Database | PostgreSQL 15 | Gold layer storage |
-| Notifications | SNS + Lambda + Discord | Alert sistem |
-| Networking | VPC + NAT Gateway | Izolacija i internet pristup |
+| Notifications | SNS + Lambda + Discord | Alerting system |
+| Networking | VPC + NAT Gateway | Isolation and internet access |
 
-## Preduslovi
+## Prerequisites
 
-- AWS CLI konfigurisan (`aws configure`)
-- AWS CDK instaliran (`npm install -g aws-cdk`)
-- Docker Desktop pokrenut
-- Python 3.11+ sa virtualenv
+- AWS CLI configured (`aws configure`)
+- AWS CDK installed (`npm install -g aws-cdk`)
+- Docker Desktop running
+- Python 3.11+ with virtualenv
 
 ## Deployment
 
 ```bash
-# 1. Kloniraj repozitorij
+# 1. Clone the repository
 git clone <repo-url>
 cd "AWS medallion pipeline"
 
-# 2. Aktiviraj virtualenv
+# 2. Activate the virtualenv
 cd cdk
 python -m venv .venv
 .venv\Scripts\activate   # Windows
 source .venv/bin/activate # Linux/Mac
 
-# 3. Instaliraj zavisnosti
+# 3. Install dependencies
 pip install -r requirements.txt
 
-# 4. Bootstrap CDK (samo prvi put)
+# 4. Bootstrap CDK (first time only)
 cdk bootstrap --context account=<AWS_ACCOUNT_ID> --context region=eu-central-1
 
-# 5. Deployuj sve stackove
+# 5. Deploy all stacks
 cdk deploy --all \
   --context account=<AWS_ACCOUNT_ID> \
   --context region=eu-central-1 \
   --context "discord_webhook_url=<DISCORD_WEBHOOK_URL>"
 ```
 
-### Redosljed stackova
+### Stack order
 
 ```
 NetworkStack → DataLakeStack → BronzeStack → SilverStack → VizStack → GoldStack → NotifStack
 ```
 
-## Pokretanje pipeline-a
+## Running the pipeline
 
-### Ručno pokretanje
+### Manual run
 
 ```bash
 # Bronze (Hacker News fetch)
@@ -104,62 +104,62 @@ aws lambda invoke \
   --invocation-type Event \
   --region eu-central-1 out.json
 
-# Silver normalizacija
+# Silver normalization
 aws stepfunctions start-execution \
   --state-machine-arn arn:aws:states:eu-central-1:<ACCOUNT>:stateMachine:silver-normalization \
   --region eu-central-1
 
-# Gold pipeline (metrike + sync u PostgreSQL)
+# Gold pipeline (metrics + sync to PostgreSQL)
 aws stepfunctions start-execution \
   --state-machine-arn arn:aws:states:eu-central-1:<ACCOUNT>:stateMachine:gold-pipeline \
   --region eu-central-1
 ```
 
-### Provjera statusa
+### Checking status
 
 ```bash
-# Status Step Functions egzekucije
+# Step Functions execution status
 aws stepfunctions list-executions \
   --state-machine-arn arn:aws:states:eu-central-1:<ACCOUNT>:stateMachine:gold-pipeline \
   --query "executions[0].{status:status,start:startDate}" \
   --region eu-central-1
 
-# S3 struktura
+# S3 structure
 aws s3 ls s3://<BUCKET_NAME>/ --recursive --region eu-central-1
 ```
 
 ## Superset Dashboard
 
-1. Otvori `http://<EC2_PUBLIC_IP>:8088`
-2. Prijavi se: `admin` / `admin`
-3. Dashboardi → **Medallion Pipeline**
+1. Open `http://<EC2_PUBLIC_IP>:8088`
+2. Log in: `admin` / `admin`
+3. Dashboards → **Medallion Pipeline**
 
-### Dostupne metrike
+### Available metrics
 
-| Dashboard | Tabela | Opis |
-|-----------|--------|------|
-| Objave po tipu | `fact_posts_by_type` | Dnevni broj HN objava po tipu |
-| Korisnici po platformi | `daily_users_metric` | Ukupni i novi korisnici (HN + X) |
-| Top HN karma | `top_hn_users_max_karma` | Top 10 HN korisnika po karma |
-| Top X pratitelji | `top_x_users_by_followers` | Top 10 X korisnika po pratiocima |
-| Top stories | `top_hn_stories_by_score` | Top 10 HN stories po score |
-| Top jobs | `top_hn_jobs_by_score` | Top 10 HN job objava po score |
-| Data Quality | `data_quality_kpi` | Kvalitet podataka po tabeli |
+| Dashboard | Table | Description |
+|-----------|-------|-------------|
+| Posts by type | `fact_posts_by_type` | Daily number of HN posts by type |
+| Users by platform | `daily_users_metric` | Total and new users (HN + X) |
+| Top HN karma | `top_hn_users_max_karma` | Top 10 HN users by karma |
+| Top X followers | `top_x_users_by_followers` | Top 10 X users by followers |
+| Top stories | `top_hn_stories_by_score` | Top 10 HN stories by score |
+| Top jobs | `top_hn_jobs_by_score` | Top 10 HN job posts by score |
+| Data Quality | `data_quality_kpi` | Data quality per table |
 
-## Pristup EC2 (bez SSH)
+## EC2 access (without SSH)
 
 ```bash
 aws ssm start-session --target <INSTANCE_ID> --region eu-central-1
 ```
 
-## CDK Stackovi
+## CDK Stacks
 
-| Stack | Opis |
-|-------|------|
+| Stack | Description |
+|-------|-------------|
 | `NetworkStack` | VPC, Security Groups, NAT Gateway |
-| `DataLakeStack` | S3 bucket sa RETAIN policy |
-| `BronzeStack` | Lambda za HN fetch, EventBridge 00:00 |
-| `SilverStack` | Lambda normalizatori, Step Functions, EventBridge 02:00 |
-| `GoldStack` | Lambda metrike + S3→PostgreSQL sync, Step Functions, EventBridge 03:00 |
-| `VizStack` | EC2 sa PostgreSQL + Superset |
-| `NotifStack` | CloudWatch alarmi, SNS, Discord Lambda |
+| `DataLakeStack` | S3 bucket with RETAIN policy |
+| `BronzeStack` | HN fetch Lambda, EventBridge 00:00 |
+| `SilverStack` | Normalizer Lambdas, Step Functions, EventBridge 02:00 |
+| `GoldStack` | Metrics Lambda + S3→PostgreSQL sync, Step Functions, EventBridge 03:00 |
+| `VizStack` | EC2 with PostgreSQL + Superset |
+| `NotifStack` | CloudWatch alarms, SNS, Discord Lambda |
